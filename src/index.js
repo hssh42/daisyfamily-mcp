@@ -9,7 +9,7 @@ import mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
 
 const client = new DaisyClient({ username: process.env.DAISY_USERNAME, password: process.env.DAISY_PASSWORD, host: process.env.DAISY_HOST });
-const server = new McpServer({ name: 'pilke-daisyfamily', version: '0.1.0' });
+const server = new McpServer({ name: 'daisyfamily', version: '0.1.0' });
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true };
 const output = value => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
 const handle = fn => async args => { try { return await fn(args); } catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; } };

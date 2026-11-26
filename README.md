@@ -1,29 +1,55 @@
-# Pilke DaisyFamily MCP
+# DaisyFamily MCP
 
-A local, unofficial MCP server for DaisyFamily portals, built for Pilke's and usable with any `*.daisyfamily.fi` instance (municipalities such as Tuusula or Janakkala, and other providers). It retrieves care bookings, message threads, parent bulletins and message attachments, and can create explicitly requested care bookings for one day or several date ranges. Weekly plans are often sent as attachments to messages, so search for schedules and read the relevant attachment as well as the message. The assistant should check message dates and distinguish a published plan from a confirmed arrival requirement.
+A local, unofficial MCP server for DaisyFamily, the early childhood education system used by many Finnish municipalities and private daycare providers. It lets an AI assistant read your family's care bookings, messages, message attachments and bulletin board posts, and make care bookings you explicitly ask for. It works with any `*.daisyfamily.fi` instance, such as `tuusula.daisyfamily.fi`, `janakkala.daisyfamily.fi` or `pilke.daisyfamily.fi`.
+
+Weekly plans are often sent as attachments to messages, so the assistant should search for schedules and read the relevant attachment as well as the message. It should check message dates and distinguish a published plan from a confirmed arrival requirement.
+
+This is a fork of [inikolaev/pilke-mcp](https://github.com/inikolaev/pilke-mcp), which was built for Pilke's portal. The fork makes the DaisyFamily instance configurable with `DAISY_HOST`; everything else works as upstream. It is not affiliated with or endorsed by Daisy or any municipality.
 
 ## Setup
 
-Requires Node.js 22 or later. Install dependencies with `npm install`. Copy `.env.example` to `.env`, set `DAISY_USERNAME` and `DAISY_PASSWORD`, and optionally `DAISY_HOST`, and restrict the file to your user (`chmod 600 .env`). Use dotenv quoted values if the password contains special characters. Environment variables provided by the MCP client take precedence over `.env`. Keep `.env` and any exported family data private.
+Requires Node.js 22 or later.
 
-`DAISY_HOST` selects the DaisyFamily instance: use the address you log in at, either as the subdomain (`tuusula`) or the full host (`tuusula.daisyfamily.fi`). It defaults to `pilke.daisyfamily.fi`. Only `*.daisyfamily.fi` hosts are accepted. The endpoints are the same across instances as far as is known, but they have mostly been tested against Pilke, so verify read results before relying on bookings elsewhere.
+```sh
+git clone https://github.com/hssh42/daisyfamily-mcp.git
+cd daisyfamily-mcp
+npm install
+cp .env.example .env
+chmod 600 .env
+```
 
-Sign-in needs a DaisyFamily username and password. If you have only used strong authentication (bank credentials), first create a password through DaisyFamily's own login; the username is shown in the side menu.
+Fill in `.env`:
+
+| Variable | Value |
+|---|---|
+| `DAISY_USERNAME` | Your DaisyFamily username. It is shown under your name in DaisyFamily's side menu. |
+| `DAISY_PASSWORD` | Your DaisyFamily password. Use dotenv quoted values if it contains special characters. |
+| `DAISY_HOST` | The instance you log in at, as the subdomain (`tuusula`) or the full host (`tuusula.daisyfamily.fi`). Defaults to `pilke.daisyfamily.fi` when empty. |
+
+To find your `DAISY_HOST`, open DaisyFamily in a browser and look at the address bar: `https://tuusula.daisyfamily.fi/login` means `tuusula`. Only `*.daisyfamily.fi` hosts are accepted, so a mistyped value can't send your credentials anywhere else.
+
+Sign-in needs a username and password. Strong authentication (bank credentials) does not work here, so if you have only logged in that way, first create a password through DaisyFamily's own login.
+
+Environment variables provided by the MCP client take precedence over `.env`. Keep `.env` and any exported family data private.
 
 Add this stdio server to your MCP client, using absolute paths on your computer:
 
 ```json
 {
   "mcpServers": {
-    "pilke": {
+    "daisyfamily": {
       "command": "/absolute/path/to/node",
-      "args": ["/absolute/path/to/pilke-mcp/src/index.js"]
+      "args": ["/absolute/path/to/daisyfamily-mcp/src/index.js"]
     }
   }
 }
 ```
 
-Restart the client after configuring it. For example, ask it to list recent messages, find the latest weekly plan and read its attachment, or show care times for a date range. The process reads `.env` relative to this project, independent of the client's working directory. The MCP client and any AI service it uses will receive the returned family data; use a client you trust.
+Restart the client after configuring it. Then ask it, for example, to list recent messages, find the latest weekly plan and read its attachment, or show care times for next week. The process reads `.env` relative to this project, independent of the client's working directory. The MCP client and any AI service it uses will receive the returned family data, so use a client you trust.
+
+### Compatibility
+
+The endpoints appear to be the same across DaisyFamily instances, but upstream was developed against Pilke. Check read results against DaisyFamily before relying on bookings on another instance, and please open an issue if your municipality behaves differently.
 
 ## Tools
 
