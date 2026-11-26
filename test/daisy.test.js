@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DaisyClient as RealDaisyClient, RequestRateLimiter, validDate, expandBookingRanges } from '../src/daisy.js';
+import { DaisyClient as RealDaisyClient, RequestRateLimiter, validDate, expandBookingRanges, normalizeDaisyHost } from '../src/daisy.js';
 import { finnishHolidayDates } from '../src/holidays.js';
 
 // Most tests check API behavior, not elapsed time.
@@ -268,4 +268,24 @@ test('bulk save network failure is uncertain and is not retried', async () => {
   await assert.rejects(client.bookCareTimeRanges(bulk), /outcome may be uncertain/);
   await assert.rejects(client.bookCareTimeRanges(bulk), /uncertain outcome/);
   assert.equal(calls.length, 1);
+});
+test('normalizes DaisyFamily hosts and defaults to Pilke', () => {
+  assert.equal(normalizeDaisyHost(undefined), 'pilke.daisyfamily.fi');
+  assert.equal(normalizeDaisyHost(''), 'pilke.daisyfamily.fi');
+  assert.equal(normalizeDaisyHost('tuusula'), 'tuusula.daisyfamily.fi');
+  assert.equal(normalizeDaisyHost(' Tuusula.DaisyFamily.fi '), 'tuusula.daisyfamily.fi');
+  assert.equal(normalizeDaisyHost('https://janakkala.daisyfamily.fi/'), 'janakkala.daisyfamily.fi');
+});
+test('rejects hosts outside daisyfamily.fi', () => {
+  for (const bad of ['evil.example.com', 'http://tuusula.daisyfamily.fi', 'tuusula.daisyfamily.fi.evil.com', 'a.b.daisyfamily.fi', 'tuusula.daisyfamily.fi/api', '-x', 'tuu sula']) {
+    assert.throws(() => normalizeDaisyHost(bad), /DAISY_HOST/, bad);
+  }
+});
+test('sends every request to the configured host', async () => {
+  const urls = [];
+  const fetcher = async url => { urls.push(url); return { ok: true, text: async () => JSON.stringify(url.endsWith('/auth/login') ? { Token: 't' } : { ListChildren: [], listMessage: [] }) }; };
+  const client = new DaisyClient({ username: 'name', password: 'password', host: 'tuusula', fetcher });
+  await client.listMessages();
+  assert.ok(urls.length > 0);
+  assert.ok(urls.every(u => new URL(u).origin === 'https://tuusula.daisyfamily.fi'));
 });

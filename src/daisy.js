@@ -1,7 +1,6 @@
 import { finnishHolidayDates } from './holidays.js';
 
-const ORIGIN = 'https://pilke.daisyfamily.fi';
-const API = `${ORIGIN}/api`;
+const DEFAULT_HOST = 'pilke.daisyfamily.fi';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The queue spaces request starts, not completions, and is shared by all
@@ -27,6 +26,18 @@ export class RequestRateLimiter {
 }
 
 const sharedRateLimiter = new RequestRateLimiter();
+
+// Accepts a DaisyFamily instance as "tuusula", "tuusula.daisyfamily.fi" or
+// "https://tuusula.daisyfamily.fi/". Only *.daisyfamily.fi hosts are allowed, so
+// credentials can never be sent to an arbitrary server through configuration.
+export function normalizeDaisyHost(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return DEFAULT_HOST;
+  let host = String(value).trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/+$/, '');
+  if (!host.includes('.')) host = `${host}.daisyfamily.fi`;
+  const match = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.daisyfamily\.fi$/.exec(host);
+  if (!match) throw new Error('DAISY_HOST must be a DaisyFamily instance such as "tuusula" or "tuusula.daisyfamily.fi".');
+  return host;
+}
 
 export function validDate(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
@@ -58,8 +69,10 @@ export function expandBookingRanges(ranges, excludedDates = []) {
 }
 
 export class DaisyClient {
-  constructor({ username, password, fetcher = fetch, rateLimiter = sharedRateLimiter }) {
+  constructor({ username, password, host, fetcher = fetch, rateLimiter = sharedRateLimiter }) {
     if (!username || !password) throw new Error('Set DAISY_USERNAME and DAISY_PASSWORD in .env or the environment.');
+    this.host = normalizeDaisyHost(host);
+    this.api = `https://${this.host}/api`;
     this.username = username;
     this.password = password;
     this.fetch = fetcher;
@@ -84,11 +97,11 @@ export class DaisyClient {
     const headers = { Accept: 'application/json', 'Accept-Language': 'en-US' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (auth) headers.Authorization = `Bearer ${requestToken}`;
-    const entry = trace && { request: { method, url: API + path, headers: { ...headers, ...(auth ? { Authorization: '[REDACTED]' } : {}) }, body: auth ? body ?? null : '[REDACTED]' } };
+    const entry = trace && { request: { method, url: this.api + path, headers: { ...headers, ...(auth ? { Authorization: '[REDACTED]' } : {}) }, body: auth ? body ?? null : '[REDACTED]' } };
     if (entry) trace.push(entry);
     let response;
     try {
-      response = await this.rateLimiter.run(() => this.fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30000) }));
+      response = await this.rateLimiter.run(() => this.fetch(this.api + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30000) }));
     } catch (error) {
       const code = error.cause?.code || error.code || error.name;
       if (entry) entry.networkError = { code };
