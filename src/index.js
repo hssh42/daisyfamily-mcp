@@ -4,11 +4,15 @@ config({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true }
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { DaisyClient } from './daisy.js';
+import { DaisyClient, normalizeDaisyHost } from './daisy.js';
+import { resolvePassword, bookingEnabled } from './credentials.js';
 import mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
 
-const client = new DaisyClient({ username: process.env.DAISY_USERNAME, password: process.env.DAISY_PASSWORD, host: process.env.DAISY_HOST });
+const host = normalizeDaisyHost(process.env.DAISY_HOST);
+const { password } = await resolvePassword({ env: process.env, host });
+const client = new DaisyClient({ username: process.env.DAISY_USERNAME, password, host });
+const allowBooking = bookingEnabled(process.env);
 const server = new McpServer({ name: 'daisyfamily', version: '0.1.0' });
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true };
 const output = value => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
@@ -54,18 +58,22 @@ server.registerTool('get_care_times', {
   }
 });
 server.registerTool('get_bulletins', { description: 'Get the parent bulletin board, including any notice and attachment metadata.', inputSchema: {}, annotations }, handle(async () => output(await client.bulletins())));
-server.registerTool('book_care_time', {
-  description: 'Create a single same-day care booking only when the user explicitly requested the specific child, date, and times. Checks placement, availability, opening hours and conflicts; never replaces existing bookings. Verify the result. If the outcome is uncertain, do not retry; check DaisyFamily first.',
-  inputSchema: { child_name: z.string().min(1).describe('Unique child first or full name'), date: z.string().describe('Date in YYYY-MM-DD'), start_time: z.string().describe('Drop-off time in local daycare time, HH:MM'), end_time: z.string().describe('Pick-up time in local daycare time, HH:MM') },
-  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
-}, handle(async ({ child_name, date, start_time, end_time }) => output(await client.bookCareTime({ childName: child_name, date, startTime: start_time, endTime: end_time }))));
-server.registerTool('book_care_time_ranges', {
-  description: 'Submit one bulk booking for one child, using one or more inclusive date ranges with times. Only call when the user explicitly requests these dates and times. Automatically skips weekends, Finnish holidays, Christmas Eve, Midsummer Eve, and excluded_dates. Refuses existing bookings or unavailable dates before submitting. Checks each result afterward; never automatically retry an uncertain or partial result. Maximum 62 eligible days spanning 94 days.',
-  inputSchema: {
-    child_name: z.string().min(1).describe('Unique child first or full name'),
-    ranges: z.array(z.object({ start_date: z.string().describe('First date, YYYY-MM-DD'), end_date: z.string().describe('Last date, YYYY-MM-DD, inclusive'), start_time: z.string().describe('Drop-off, local time HH:MM'), end_time: z.string().describe('Pick-up, local time HH:MM') })).min(1).max(20),
-    excluded_dates: z.array(z.string().describe('Additional date to skip, YYYY-MM-DD')).max(94).default([])
-  },
-  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
-}, handle(async ({ child_name, ranges, excluded_dates }) => output(await client.bookCareTimeRanges({ childName: child_name, ranges: ranges.map(r => ({ startDate: r.start_date, endDate: r.end_date, startTime: r.start_time, endTime: r.end_time })), excludedDates: excluded_dates }))));
+// Write tools are registered only when DAISY_ENABLE_BOOKING is set, so a
+// message or attachment can't talk the assistant into booking otherwise.
+if (allowBooking) {
+  server.registerTool('book_care_time', {
+    description: 'Create a single same-day care booking only when the user explicitly requested the specific child, date, and times. Checks placement, availability, opening hours and conflicts; never replaces existing bookings. Verify the result. If the outcome is uncertain, do not retry; check DaisyFamily first.',
+    inputSchema: { child_name: z.string().min(1).describe('Unique child first or full name'), date: z.string().describe('Date in YYYY-MM-DD'), start_time: z.string().describe('Drop-off time in local daycare time, HH:MM'), end_time: z.string().describe('Pick-up time in local daycare time, HH:MM') },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  }, handle(async ({ child_name, date, start_time, end_time }) => output(await client.bookCareTime({ childName: child_name, date, startTime: start_time, endTime: end_time }))));
+  server.registerTool('book_care_time_ranges', {
+    description: 'Submit one bulk booking for one child, using one or more inclusive date ranges with times. Only call when the user explicitly requests these dates and times. Automatically skips weekends, Finnish holidays, Christmas Eve, Midsummer Eve, and excluded_dates. Refuses existing bookings or unavailable dates before submitting. Checks each result afterward; never automatically retry an uncertain or partial result. Maximum 62 eligible days spanning 94 days.',
+    inputSchema: {
+      child_name: z.string().min(1).describe('Unique child first or full name'),
+      ranges: z.array(z.object({ start_date: z.string().describe('First date, YYYY-MM-DD'), end_date: z.string().describe('Last date, YYYY-MM-DD, inclusive'), start_time: z.string().describe('Drop-off, local time HH:MM'), end_time: z.string().describe('Pick-up, local time HH:MM') })).min(1).max(20),
+      excluded_dates: z.array(z.string().describe('Additional date to skip, YYYY-MM-DD')).max(94).default([])
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  }, handle(async ({ child_name, ranges, excluded_dates }) => output(await client.bookCareTimeRanges({ childName: child_name, ranges: ranges.map(r => ({ startDate: r.start_date, endDate: r.end_date, startTime: r.start_time, endTime: r.end_time })), excludedDates: excluded_dates }))));
+}
 await server.connect(new StdioServerTransport());
